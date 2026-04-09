@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>จองนัดหมาย - Phayao Learning City</title>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600&display=swap" rel="stylesheet">
+  <style>
+    :root { --primary-color: #9b5de5; --bg-color: #f3e8ff; }
+    body { font-family: 'Prompt', sans-serif; background-color: var(--bg-color); display: flex; justify-content: center; padding: 20px; }
+    .container { background: white; padding: 25px; border-radius: 16px; width: 100%; max-width: 450px; box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
+    h2 { text-align: center; color: var(--primary-color); font-size: 1.5rem; }
+    .form-group { margin-bottom: 12px; }
+    label { display: block; margin-bottom: 4px; font-weight: 600; font-size: 0.9rem; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+    button { width: 100%; padding: 12px; background: var(--primary-color); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; margin-top: 10px; }
+    #userIdDisplay { font-size: 0.7rem; color: #999; text-align: center; margin-top: 10px; }
+    .loading-overlay { display: none; text-align: center; color: var(--primary-color); }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h2> Consultation Appointment System <br><small>University of Phayao</small></h2>
+  
+  <form id="bookingForm">
+    <input type="hidden" id="lineId">
+
+    <div class="form-group">
+      <label>ชื่อ-นามสกุล *</label>
+      <input type="text" id="name" required>
+    </div>
+
+    <div style="display: flex; gap: 10px;">
+      <div class="form-group" style="flex: 1;">
+        <label>อายุ *</label><input type="number" id="age" required>
+      </div>
+      <div class="form-group" style="flex: 2;">
+        <label>อาชีพ</label><input type="text" id="job">
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>จังหวัด *</label><input type="text" id="province" required>
+    </div>
+    <div class="form-group">
+      <label>เบอร์โทรศัพท์ *</label><input type="tel" id="phone" required>
+    </div>
+    <div class="form-group">
+      <label>วันที่นัดหมาย *</label><input type="date" id="date" required onchange="fetchSlots()">
+    </div>
+    <div class="form-group">
+      <label>เวลานัดหมาย *</label>
+      <select id="time" required><option value="">-- เลือกวันที่ก่อน --</option></select>
+    </div>
+    
+    <button type="submit" id="submitBtn">ยืนยันการจอง</button>
+    <div id="loading" class="loading-overlay">⏳ กำลังบันทึกข้อมูล...</div>
+    <div id="userIdDisplay">กำลังเชื่อมต่อ LINE...</div>
+  </form>
+</div>
+
+<script>
+  // ⚠️ นำลิงก์จาก Google Apps Script ที่ลงท้ายด้วย /exec มาใส่ตรงนี้ ⚠️
+  const GAS_URL = 'https://script.google.com/macros/s/AKfycbyB74H0s5cRg5xZ9ZzdW5mKld3Y6b5LHxO5DJ4WtcjPOWvttZpWCyATYnHS-7cysnC-gw/exec';
+
+  // --- 1. เริ่มทำงาน LIFF ---
+  async function main() {
+    try {
+      await liff.init({ liffId: "2009741846-2LueNzlB" });
+      if (!liff.isLoggedIn()) {
+        liff.login();
+        return;
+      }
+      const profile = await liff.getProfile();
+      document.getElementById('lineId').value = profile.userId;
+      document.getElementById('userIdDisplay').innerText = `✅ เชื่อมต่อแล้ว: ${profile.displayName}`;
+    } catch (err) {
+      document.getElementById('userIdDisplay').innerText = `❌ ข้อผิดพลาด: ${err.message}`;
+    }
+  }
+  main();
+
+  // --- 2. ดึงคิวว่างผ่าน API ---
+  async function fetchSlots() {
+    const date = document.getElementById('date').value;
+    const timeSelect = document.getElementById('time');
+    timeSelect.innerHTML = '<option>กำลังเช็คคิวว่าง...</option>';
+    
+    try {
+      const response = await fetch(`${GAS_URL}?action=getSlots&date=${date}`);
+      const slots = await response.json();
+      
+      timeSelect.innerHTML = slots.length ? '<option value="">-- เลือกเวลา --</option>' : '<option value="">❌ คิวเต็ม</option>';
+      slots.forEach(s => timeSelect.innerHTML += `<option value="${s}">${s} น.</option>`);
+    } catch (error) {
+      timeSelect.innerHTML = '<option value="">❌ ดึงข้อมูลล้มเหลว</option>';
+    }
+  }
+
+  // --- 3. ส่งข้อมูลผ่าน API ---
+  document.getElementById('bookingForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const lineId = document.getElementById('lineId').value;
+    if(!lineId) return Swal.fire('แจ้งเตือน', 'กรุณารอเชื่อมต่อ LINE สักครู่', 'warning');
+
+    document.getElementById('submitBtn').disabled = true;
+    document.getElementById('loading').style.display = 'block';
+
+    const data = {
+      name: document.getElementById('name').value,
+      age: document.getElementById('age').value,
+      job: document.getElementById('job').value,
+      province: document.getElementById('province').value,
+      phone: document.getElementById('phone').value,
+      lineId: lineId,
+      date: document.getElementById('date').value,
+      time: document.getElementById('time').value
+    };
+
+    try {
+      const response = await fetch(GAS_URL, {
+        method: 'POST',
+        body: JSON.stringify(data) // ส่งเป็น String แบบนี้เพื่อหลีกเลี่ยงปัญหา CORS
+      });
+      const res = await response.json();
+
+      document.getElementById('loading').style.display = 'none';
+      if(res.success) {
+        Swal.fire('สำเร็จ!', 'จองนัดหมายเรียบร้อย', 'success').then(() => {
+          if (liff.isInClient()) liff.closeWindow();
+          else window.location.reload();
+        });
+      } else {
+        Swal.fire('ล้มเหลว', res.message, 'error');
+        document.getElementById('submitBtn').disabled = false;
+      }
+    } catch (error) {
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('submitBtn').disabled = false;
+      Swal.fire('ขัดข้อง', 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้', 'error');
+    }
+  });
+</script>
+</body>
+</html>
